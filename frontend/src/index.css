@@ -1138,3 +1138,27 @@ button {
     margin-right: 0;
   }
 }
+
+/* ===== Toast + helper text ===== */
+.toast {
+  position: fixed;
+  left: 50%;
+  bottom: 26px;
+  z-index: 60;
+  max-width: min(92vw, 460px);
+  transform: translateX(-50%);
+  padding: 12px 18px;
+  border-radius: 12px;
+  background: #2e2b25;
+  color: #fff;
+  font-size: 13px;
+  line-height: 1.45;
+  box-shadow: 0 14px 36px rgba(26, 23, 18, 0.28);
+  animation: rise 0.25s both;
+}
+.field-help {
+  margin: 6px 2px 0;
+  color: #8a857a;
+  font-size: 11px;
+  line-height: 1.5;
+}

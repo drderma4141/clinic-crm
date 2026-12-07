@@ -16,6 +16,7 @@ const leadSchema = new mongoose.Schema(
     channel: String, // Messenger / Instagram DM / Lead Form
     leadType: String, // Paid / Organic / Direct
     adId: String,
+    inboxUrl: String,
     campaign: String,
     adName: String,
     formName: String,

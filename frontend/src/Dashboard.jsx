@@ -11,7 +11,13 @@ const TABS = [
 ];
 const TYPES = ["Paid", "Organic", "Direct"];
 const label = { new: "New", contacted: "Contacted", follow_up: "Follow-up" };
-const INBOX = "https://business.facebook.com/latest/inbox/all";
+// Apne Page ka inbox seedha khulne ke liye .env mein VITE_META_ASSET_ID aur VITE_META_BUSINESS_ID daalo
+const ASSET = import.meta.env.VITE_META_ASSET_ID;
+const BIZ = import.meta.env.VITE_META_BUSINESS_ID;
+const INBOX =
+  ASSET && BIZ
+    ? `https://business.facebook.com/latest/inbox/all?asset_id=${ASSET}&business_id=${BIZ}&mailbox_id=${ASSET}`
+    : "https://business.facebook.com/latest/inbox/all";
 
 // Phone kabhi undefined ho sakta hai (Messenger/Instagram DM leads), isliye har jagah guard hai
 const digits = (p) => String(p ?? "").replace(/\D/g, "");
@@ -69,7 +75,7 @@ function TypePill({ type }) {
   return <span className={`type-pill type-${type.toLowerCase()}`}>{type}</span>;
 }
 
-function Actions({ l, onAction, onRemove }) {
+function Actions({ l, onAction, onRemove, onInbox }) {
   const wa = waLink(l.phone);
   return (
     <div className="row-actions">
@@ -83,14 +89,17 @@ function Actions({ l, onAction, onRemove }) {
           WhatsApp
         </a>
       ) : (
-        <a
-          href={INBOX}
-          target="_blank"
-          rel="noreferrer"
+        <button
+          onClick={() => onInbox(l)}
           className="table-action"
+          title={
+            l.inboxUrl
+              ? "Seedha is patient ki chat kholo"
+              : "Naam copy hoga, inbox ke search mein paste karo"
+          }
         >
-          Open inbox
-        </a>
+          {l.inboxUrl ? "Open chat" : "Open inbox"}
+        </button>
       )}
       <button
         onClick={() => onAction({ lead: l, status: "contacted" })}
@@ -126,6 +135,7 @@ export default function Dashboard({ onLogout }) {
   const [adding, setAdding] = useState(false);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
+  const [toast, setToast] = useState("");
   const requestSequence = useRef(0);
 
   const load = useCallback(async () => {
@@ -161,6 +171,26 @@ export default function Dashboard({ onLogout }) {
     } catch (e) {
       alert(e.message);
     }
+  };
+
+  // Saved chat link ho to seedha chat; nahi to naam copy karke inbox kholta hai
+  const openInbox = (l) => {
+    if (l.inboxUrl) {
+      window.open(l.inboxUrl, "_blank", "noopener");
+      return;
+    }
+    navigator.clipboard
+      ?.writeText(l.name)
+      .then(() =>
+        setToast(
+          `“${l.name}” copy ho gaya. Inbox ke Search box mein paste karo.`,
+        ),
+      )
+      .catch(() =>
+        setToast(`Inbox ke Search box mein “${l.name}” search karo.`),
+      );
+    window.open(INBOX, "_blank", "noopener");
+    setTimeout(() => setToast(""), 6000);
   };
 
   const total = stats.total ?? 0;
@@ -452,6 +482,7 @@ export default function Dashboard({ onLogout }) {
                               l={l}
                               onAction={setAction}
                               onRemove={remove}
+                              onInbox={openInbox}
                             />
                           </td>
                         </tr>
@@ -508,7 +539,12 @@ export default function Dashboard({ onLogout }) {
                         </div>
                       )}
                       <div style={{ marginTop: 14 }}>
-                        <Actions l={l} onAction={setAction} onRemove={remove} />
+                        <Actions
+                          l={l}
+                          onAction={setAction}
+                          onRemove={remove}
+                          onInbox={openInbox}
+                        />
                       </div>
                     </article>
                   );
@@ -517,6 +553,12 @@ export default function Dashboard({ onLogout }) {
             </>
           )}
         </section>
+
+        {toast && (
+          <div className="toast" role="status">
+            {toast}
+          </div>
+        )}
 
         {action && (
           <ActionModal

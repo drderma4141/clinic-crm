@@ -162,13 +162,18 @@ app.post("/api/leads", async (req, res) => {
 
 // Mark contacted / follow_up with feedback (phone mile to wahi save)
 app.patch("/api/leads/:id/status", async (req, res) => {
-  const { status, feedback, followUpDate, phone } = req.body;
+  const { status, feedback, followUpDate, phone, inboxUrl } = req.body;
   if (!["contacted", "follow_up"].includes(status))
     return res.status(400).json({ error: "Invalid status" });
   const lead = await Lead.findById(req.params.id);
   if (!lead) return res.status(404).json({ error: "Lead not found" });
   const ph = normalizePhone(phone);
   if (ph.length >= 10) lead.phone = ph;
+  if (
+    typeof inboxUrl === "string" &&
+    inboxUrl.startsWith("https://business.facebook.com/latest/inbox/")
+  )
+    lead.inboxUrl = inboxUrl.trim();
   lead.status = status;
   lead.history.push({
     type: status,
