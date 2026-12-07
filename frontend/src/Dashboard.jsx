@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useState, useCallback, useRef } from "react";
 import { api } from "./api";
 import ActionModal from "./ActionModal";
 import AddLeadModal from "./AddLeadModal";
@@ -9,11 +9,6 @@ const TABS = [
   ["contacted", "Contacted"],
   ["follow_up", "Follow-up"],
 ];
-const badge = {
-  new: "bg-blue-100 text-blue-700",
-  contacted: "bg-green-100 text-green-700",
-  follow_up: "bg-amber-100 text-amber-700",
-};
 const label = { new: "New", contacted: "Contacted", follow_up: "Follow-up" };
 const waLink = (p) => {
   const d = p.replace(/\D/g, "");
@@ -27,18 +22,31 @@ export default function Dashboard({ onLogout }) {
   const [q, setQ] = useState("");
   const [action, setAction] = useState(null); // { lead, status }
   const [adding, setAdding] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
+  const requestSequence = useRef(0);
 
   const load = useCallback(async () => {
-    const [l, s] = await Promise.all([
-      api(`/api/leads?status=${tab}&q=${encodeURIComponent(q)}`),
-      api("/api/leads/stats"),
-    ]);
-    setLeads(l);
-    setStats(s);
+    const requestId = ++requestSequence.current;
+    setLoading(true);
+    setLoadError("");
+    try {
+      const [l, s] = await Promise.all([
+        api(`/api/leads?status=${tab}&q=${encodeURIComponent(q)}`),
+        api("/api/leads/stats"),
+      ]);
+      if (requestId !== requestSequence.current) return;
+      setLeads(l);
+      setStats(s);
+    } catch (error) {
+      if (requestId === requestSequence.current) setLoadError(error.message);
+    } finally {
+      if (requestId === requestSequence.current) setLoading(false);
+    }
   }, [tab, q]);
 
   useEffect(() => {
-    const t = setTimeout(() => load().catch(console.error), 300);
+    const t = setTimeout(load, 250);
     return () => clearTimeout(t);
   }, [load]);
 
@@ -49,95 +57,110 @@ export default function Dashboard({ onLogout }) {
   };
 
   const cards = [
-    ["Total", stats.total, "text-slate-800"],
-    ["New", stats.new, "text-blue-600"],
-    ["Contacted", stats.contacted, "text-green-600"],
-    ["Follow-up", stats.follow_up, "text-amber-600"],
+    ["Total leads", stats.total, "#2d2a24"],
+    ["New enquiries", stats.new, "#b48623"],
+    ["Contacted", stats.contacted, "#64836c"],
+    ["Follow-ups", stats.follow_up, "#9c7541"],
   ];
 
   return (
-    <div className="max-w-6xl mx-auto p-4 md:p-8">
-      <header className="flex items-center justify-between mb-6">
-        <h1 className="text-2xl font-bold">Clinic CRM</h1>
-        <div className="flex gap-2">
+    <main className="app-shell">
+    <div className="dashboard">
+      <header className="topbar">
+        <div className="top-brand"><img src="/dr-derma-logo.png" alt="Dr Derma" /><span className="brand-caption">Clinic workspace</span></div>
+        <div className="top-actions">
+          <button onClick={load} className="outline-button" disabled={loading} aria-label="Refresh leads">
+            {loading ? "Loading…" : "Refresh"}
+          </button>
           <button
             onClick={() => setAdding(true)}
-            className="bg-indigo-600 text-white px-4 py-2 rounded-lg hover:bg-indigo-700"
+            className="gold-button px-4 py-2.5 text-sm"
           >
             + Add Lead
           </button>
           <button
             onClick={onLogout}
-            className="px-4 py-2 rounded-lg border hover:bg-white"
+            className="outline-button"
           >
             Logout
           </button>
         </div>
       </header>
 
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-6">
-        {cards.map(([t, n, c]) => (
-          <div key={t} className="bg-white rounded-xl p-4 shadow-sm border">
-            <p className="text-sm text-slate-500">{t}</p>
-            <p className={`text-3xl font-bold ${c}`}>{n ?? 0}</p>
+      <section className="page-intro">
+        <div><p className="eyebrow">Dr Derma · Patient relations</p><h1>Lead overview</h1><p>Keep every enquiry moving toward better care.</p></div>
+      </section>
+
+      <section className="stats-grid">
+        {cards.map(([t, n, c], i) => (
+          <div key={t} className="stat-card" style={{ animationDelay: `${i * 65}ms` }}>
+            <p className="stat-label">{t}</p>
+            <p className="stat-number" style={{ color: c }}>{n ?? 0}</p>
           </div>
         ))}
-      </div>
+      </section>
 
-      <div className="flex flex-col md:flex-row gap-3 mb-4">
-        <div className="flex gap-1 bg-white border rounded-lg p-1">
+      <section className="toolbar">
+        <div className="tabs" role="tablist" aria-label="Filter leads">
           {TABS.map(([k, n]) => (
             <button
               key={k}
               onClick={() => setTab(k)}
-              className={`px-3 py-1.5 rounded-md text-sm ${tab === k ? "bg-indigo-600 text-white" : "hover:bg-slate-100"}`}
+              role="tab" aria-selected={tab === k}
+              className={`tab ${tab === k ? "active" : ""}`}
             >
               {n}
             </button>
           ))}
         </div>
-        <input
+        <div className="search-wrap"><input
+          aria-label="Search leads"
           value={q}
           onChange={(e) => setQ(e.target.value)}
           placeholder="Naam, phone ya treatment search karo..."
-          className="flex-1 border rounded-lg px-4 py-2 bg-white outline-none focus:ring-2 ring-indigo-500"
-        />
-      </div>
+          className="field"
+        /></div>
+      </section>
 
-      <div className="space-y-3">
-        {leads.length === 0 && (
-          <p className="text-center text-slate-400 py-12">Koi lead nahi mili</p>
+      <section className="lead-list">
+        {loading && leads.length === 0 && !loadError && (
+          <div className="empty-state" role="status"><strong>Loading enquiries…</strong>Connecting to your clinic workspace.</div>
         )}
-        {leads.map((l) => {
+        {loadError && (
+          <div className="empty-state load-error" role="alert"><strong>Couldn’t load enquiries</strong><span>{loadError}</span><button className="gold-button retry-button" onClick={load}>Try again</button></div>
+        )}
+        {!loading && !loadError && leads.length === 0 && (
+          <div className="empty-state"><strong>No enquiries here yet</strong>Try another filter or add a new lead to get started.</div>
+        )}
+        {!loadError && leads.map((l, leadIndex) => {
           const last = l.history.at(-1);
           return (
             <div
               key={l._id}
-              className="bg-white rounded-xl p-4 shadow-sm border"
+              className="lead-card"
+              style={{ animationDelay: `${Math.min(leadIndex * 35, 280)}ms` }}
             >
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div>
                   <div className="flex items-center gap-2">
                     <h3 className="font-semibold text-lg">{l.name}</h3>
-                    <span
-                      className={`text-xs px-2 py-0.5 rounded-full ${badge[l.status]}`}
-                    >
+                    <span className="status-pill">
                       {label[l.status]}
                     </span>
                   </div>
-                  <p className="text-sm text-slate-500">
+                  <p className="lead-meta">
                     {l.phone} • {l.source}
                     {l.treatment && ` • ${l.treatment}`}
                     {l.campaign && ` • ${l.campaign}`}
                   </p>
-                  <p className="text-xs text-slate-400">
+                  <p className="lead-date">
                     {new Date(l.createdAt).toLocaleString("en-IN")}
                   </p>
                 </div>
-                <div className="flex gap-2 text-sm">
+                <div className="contact-actions">
                   <a
                     href={`tel:${l.phone}`}
-                    className="px-3 py-1.5 border rounded-lg hover:bg-slate-50"
+                    className="small-action"
                   >
                     Call
                   </a>
@@ -145,7 +168,7 @@ export default function Dashboard({ onLogout }) {
                     href={waLink(l.phone)}
                     target="_blank"
                     rel="noreferrer"
-                    className="px-3 py-1.5 border rounded-lg hover:bg-slate-50"
+                    className="small-action"
                   >
                     WhatsApp
                   </a>
@@ -153,11 +176,11 @@ export default function Dashboard({ onLogout }) {
               </div>
 
               {last && (
-                <div className="mt-3 text-sm bg-slate-50 rounded-lg p-3">
-                  <p className="text-slate-700">
+                <div className="feedback-box">
+                  <p>
                     {last.feedback || "No feedback"}
                   </p>
-                  <p className="text-xs text-slate-400 mt-1">
+                  <p className="feedback-date">
                     {new Date(last.at).toLocaleString("en-IN")}
                     {last.followUpDate &&
                       ` • Follow-up: ${new Date(last.followUpDate).toLocaleDateString("en-IN")}`}
@@ -165,22 +188,22 @@ export default function Dashboard({ onLogout }) {
                 </div>
               )}
 
-              <div className="mt-3 flex gap-2 text-sm">
+              <div className="lead-buttons">
                 <button
                   onClick={() => setAction({ lead: l, status: "contacted" })}
-                  className="px-3 py-1.5 rounded-lg bg-green-600 text-white hover:bg-green-700"
+                  className="border border-emerald-700 bg-emerald-700 text-white"
                 >
                   Mark Contacted
                 </button>
                 <button
                   onClick={() => setAction({ lead: l, status: "follow_up" })}
-                  className="px-3 py-1.5 rounded-lg bg-amber-500 text-white hover:bg-amber-600"
+                  className="border border-[#b8892b] bg-[#b8892b] text-white"
                 >
                   Mark Follow-up
                 </button>
                 <button
                   onClick={() => remove(l._id)}
-                  className="px-3 py-1.5 rounded-lg text-red-500 hover:bg-red-50 ml-auto"
+                  className="ml-auto border border-transparent bg-transparent text-red-500 hover:bg-red-50"
                 >
                   Delete
                 </button>
@@ -188,7 +211,7 @@ export default function Dashboard({ onLogout }) {
             </div>
           );
         })}
-      </div>
+      </section>
 
       {action && (
         <ActionModal
@@ -210,5 +233,6 @@ export default function Dashboard({ onLogout }) {
         />
       )}
     </div>
+    </main>
   );
 }

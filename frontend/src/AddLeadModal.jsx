@@ -22,40 +22,40 @@ export default function AddLeadModal({ onClose, onSaved }) {
     }
   };
 
-  const input =
-    "w-full border rounded-lg p-2 outline-none focus:ring-2 ring-indigo-500";
   return (
     <div
-      className="fixed inset-0 bg-black/40 grid place-items-center p-4 z-50"
+      className="modal-backdrop"
       onClick={onClose}
     >
       <form
         onClick={(e) => e.stopPropagation()}
         onSubmit={save}
-        className="bg-white rounded-2xl p-6 w-full max-w-md space-y-3"
+        className="modal-card"
       >
-        <h2 className="text-xl font-bold">Add Lead</h2>
+        <h2>Add a new lead</h2>
+        <p className="modal-subtitle">Add an enquiry to your patient pipeline.</p>
+        <div className="modal-form">
         <input
           required
           placeholder="Name"
           value={f.name}
           onChange={set("name")}
-          className={input}
+          className="field"
         />
         <input
           required
           placeholder="Phone"
           value={f.phone}
           onChange={set("phone")}
-          className={input}
+          className="field"
         />
         <input
           placeholder="Email (optional)"
           value={f.email}
           onChange={set("email")}
-          className={input}
+          className="field"
         />
-        <select value={f.source} onChange={set("source")} className={input}>
+        <select value={f.source} onChange={set("source")} className="field">
           <option>Instagram</option>
           <option>Facebook</option>
           <option>Other</option>
@@ -64,25 +64,26 @@ export default function AddLeadModal({ onClose, onSaved }) {
           placeholder="Treatment (jaise: Dental, Skin)"
           value={f.treatment}
           onChange={set("treatment")}
-          className={input}
+          className="field"
         />
         <input
           placeholder="Campaign name"
           value={f.campaign}
           onChange={set("campaign")}
-          className={input}
+          className="field"
         />
-        <div className="flex justify-end gap-2 pt-2">
+        <div className="modal-actions">
           <button
             type="button"
             onClick={onClose}
-            className="px-4 py-2 rounded-lg border"
+            className="outline-button"
           >
             Cancel
           </button>
-          <button className="px-4 py-2 rounded-lg bg-indigo-600 text-white">
+          <button className="gold-button px-4 py-2">
             Save
           </button>
+        </div>
         </div>
       </form>
     </div>

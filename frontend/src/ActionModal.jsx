@@ -23,18 +23,18 @@ export default function ActionModal({ lead, status, onClose, onSaved }) {
 
   return (
     <div
-      className="fixed inset-0 bg-black/40 grid place-items-center p-4 z-50"
+      className="modal-backdrop"
       onClick={onClose}
     >
       <form
         onClick={(e) => e.stopPropagation()}
         onSubmit={save}
-        className="bg-white rounded-2xl p-6 w-full max-w-md space-y-4"
+        className="modal-card"
       >
-        <h2 className="text-xl font-bold">
+        <h2>
           {status === "contacted" ? "Mark as Contacted" : "Mark as Follow-up"}
         </h2>
-        <p className="text-sm text-slate-500">
+        <p className="modal-subtitle">
           {lead.name} • {lead.phone}
         </p>
         <textarea
@@ -43,30 +43,30 @@ export default function ActionModal({ lead, status, onClose, onSaved }) {
           onChange={(e) => setFeedback(e.target.value)}
           rows={4}
           placeholder="Feedback likho (jaise: call uthaya, kal appointment batayenge)"
-          className="w-full border rounded-lg p-3 outline-none focus:ring-2 ring-indigo-500"
+          className="field"
         />
         {status === "follow_up" && (
           <div>
-            <label className="text-sm text-slate-600">Follow-up date</label>
+            <label className="mb-1 block text-sm text-stone-600">Follow-up date</label>
             <input
               type="date"
               value={followUpDate}
               onChange={(e) => setFollowUpDate(e.target.value)}
-              className="w-full border rounded-lg p-2 mt-1"
+              className="field"
             />
           </div>
         )}
-        <div className="flex justify-end gap-2">
+        <div className="modal-actions">
           <button
             type="button"
             onClick={onClose}
-            className="px-4 py-2 rounded-lg border"
+            className="outline-button"
           >
             Cancel
           </button>
           <button
             disabled={saving}
-            className="px-4 py-2 rounded-lg bg-indigo-600 text-white disabled:opacity-50"
+            className="gold-button px-4 py-2 disabled:opacity-50"
           >
             Save
           </button>

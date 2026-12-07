@@ -12,7 +12,27 @@ const allowedOrigins = (
   .split(",")
   .map((origin) => origin.trim().replace(/\/$/, ""))
   .filter(Boolean);
-app.use(cors({ origin: allowedOrigins }));
+const isLocalNetworkOrigin = (origin) => {
+  try {
+    const { protocol, hostname } = new URL(origin);
+    if (protocol !== "http:") return false;
+    return hostname === "localhost" || hostname.endsWith(".local") ||
+      /^127\./.test(hostname) || /^10\./.test(hostname) ||
+      /^192\.168\./.test(hostname) ||
+      /^172\.(1[6-9]|2\d|3[01])\./.test(hostname);
+  } catch {
+    return false;
+  }
+};
+app.use(cors({
+  origin(origin, callback) {
+    if (!origin || allowedOrigins.includes(origin) || isLocalNetworkOrigin(origin)) {
+      callback(null, true);
+    } else {
+      callback(new Error("Origin is not allowed by CORS"));
+    }
+  },
+}));
 app.use(express.json());
 
 const escapeRegex = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
