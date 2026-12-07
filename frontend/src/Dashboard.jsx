@@ -11,13 +11,6 @@ const TABS = [
 ];
 const TYPES = ["Paid", "Organic", "Direct"];
 const label = { new: "New", contacted: "Contacted", follow_up: "Follow-up" };
-// Apne Page ka inbox seedha khulne ke liye .env mein VITE_META_ASSET_ID aur VITE_META_BUSINESS_ID daalo
-const ASSET = import.meta.env.VITE_META_ASSET_ID;
-const BIZ = import.meta.env.VITE_META_BUSINESS_ID;
-const INBOX =
-  ASSET && BIZ
-    ? `https://business.facebook.com/latest/inbox/all?asset_id=${ASSET}&business_id=${BIZ}&mailbox_id=${ASSET}`
-    : "https://business.facebook.com/latest/inbox/all";
 
 // Phone kabhi undefined ho sakta hai (Messenger/Instagram DM leads), isliye har jagah guard hai
 const digits = (p) => String(p ?? "").replace(/\D/g, "");
@@ -35,6 +28,22 @@ const fmtDateTime = (d) =>
     hour: "numeric",
     minute: "2-digit",
   });
+const dateInputValue = (date) => {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, "0");
+  const d = String(date.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+};
+const offsetDate = (days) => {
+  const date = new Date();
+  date.setDate(date.getDate() + days);
+  return dateInputValue(date);
+};
+const dateBoundary = (value, end = false) => {
+  if (!value) return "";
+  const [year, month, day] = value.split("-").map(Number);
+  return new Date(year, month - 1, day, end ? 23 : 0, end ? 59 : 0, end ? 59 : 0, end ? 999 : 0).toISOString();
+};
 const initials = (n) =>
   String(n || "?")
     .trim()
@@ -75,7 +84,7 @@ function TypePill({ type }) {
   return <span className={`type-pill type-${type.toLowerCase()}`}>{type}</span>;
 }
 
-function Actions({ l, onAction, onRemove, onInbox }) {
+function Actions({ l, onAction, onRemove }) {
   const wa = waLink(l.phone);
   return (
     <div className="row-actions">
@@ -88,19 +97,7 @@ function Actions({ l, onAction, onRemove, onInbox }) {
         >
           WhatsApp
         </a>
-      ) : (
-        <button
-          onClick={() => onInbox(l)}
-          className="table-action"
-          title={
-            l.inboxUrl
-              ? "Seedha is patient ki chat kholo"
-              : "Naam copy hoga, inbox ke search mein paste karo"
-          }
-        >
-          {l.inboxUrl ? "Open chat" : "Open inbox"}
-        </button>
-      )}
+      ) : <span className="table-action contact-unavailable">No direct contact</span>}
       <button
         onClick={() => onAction({ lead: l, status: "contacted" })}
         className="table-action"
@@ -130,12 +127,14 @@ export default function Dashboard({ onLogout }) {
   const [tab, setTab] = useState("all");
   const [platform, setPlatform] = useState("all");
   const [type, setType] = useState("all");
+  const [datePreset, setDatePreset] = useState("all");
+  const [dateFrom, setDateFrom] = useState("");
+  const [dateTo, setDateTo] = useState("");
   const [q, setQ] = useState("");
   const [action, setAction] = useState(null); // { lead, status }
   const [adding, setAdding] = useState(false);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
-  const [toast, setToast] = useState("");
   const requestSequence = useRef(0);
 
   const load = useCallback(async () => {
@@ -143,9 +142,11 @@ export default function Dashboard({ onLogout }) {
     setLoading(true);
     setLoadError("");
     try {
-      const qs = `status=${tab}&platform=${platform}&type=${type}&q=${encodeURIComponent(q)}`;
+      const params = new URLSearchParams({ status: tab, platform, type, q });
+      if (dateFrom) params.set("from", dateBoundary(dateFrom));
+      if (dateTo) params.set("to", dateBoundary(dateTo, true));
       const [l, s] = await Promise.all([
-        api(`/api/leads?${qs}`),
+        api(`/api/leads?${params}`),
         api("/api/leads/stats"),
       ]);
       if (requestId !== requestSequence.current) return;
@@ -156,7 +157,7 @@ export default function Dashboard({ onLogout }) {
     } finally {
       if (requestId === requestSequence.current) setLoading(false);
     }
-  }, [tab, platform, type, q]);
+  }, [tab, platform, type, q, dateFrom, dateTo]);
 
   useEffect(() => {
     const t = setTimeout(load, 250);
@@ -171,26 +172,6 @@ export default function Dashboard({ onLogout }) {
     } catch (e) {
       alert(e.message);
     }
-  };
-
-  // Saved chat link ho to seedha chat; nahi to naam copy karke inbox kholta hai
-  const openInbox = (l) => {
-    if (l.inboxUrl) {
-      window.open(l.inboxUrl, "_blank", "noopener");
-      return;
-    }
-    navigator.clipboard
-      ?.writeText(l.name)
-      .then(() =>
-        setToast(
-          `“${l.name}” copy ho gaya. Inbox ke Search box mein paste karo.`,
-        ),
-      )
-      .catch(() =>
-        setToast(`Inbox ke Search box mein “${l.name}” search karo.`),
-      );
-    window.open(INBOX, "_blank", "noopener");
-    setTimeout(() => setToast(""), 6000);
   };
 
   const total = stats.total ?? 0;
@@ -225,12 +206,32 @@ export default function Dashboard({ onLogout }) {
     ["Unknown", "Unknown", other],
   ];
   const filtersOn =
-    platform !== "all" || type !== "all" || q !== "" || tab !== "all";
+    platform !== "all" || type !== "all" || q !== "" || tab !== "all" || datePreset !== "all";
   const clearFilters = () => {
     setTab("all");
     setPlatform("all");
     setType("all");
     setQ("");
+    setDatePreset("all");
+    setDateFrom("");
+    setDateTo("");
+  };
+  const updateDatePreset = (preset) => {
+    setDatePreset(preset);
+    if (preset === "all") {
+      setDateFrom("");
+      setDateTo("");
+    } else if (preset === "today") {
+      const today = dateInputValue(new Date());
+      setDateFrom(today);
+      setDateTo(today);
+    } else if (preset === "7d" || preset === "30d") {
+      setDateFrom(offsetDate(preset === "7d" ? -6 : -29));
+      setDateTo(dateInputValue(new Date()));
+    } else if (preset === "custom") {
+      setDateFrom("");
+      setDateTo("");
+    }
   };
 
   return (
@@ -341,6 +342,25 @@ export default function Dashboard({ onLogout }) {
               <option key={t}>{t}</option>
             ))}
           </select>
+          <span className="filter-label date-filter-label">Date</span>
+          <select
+            className="field filter-select date-preset"
+            value={datePreset}
+            onChange={(e) => updateDatePreset(e.target.value)}
+            aria-label="Filter leads by date"
+          >
+            <option value="all">All dates</option>
+            <option value="today">Today</option>
+            <option value="7d">Last 7 days</option>
+            <option value="30d">Last 30 days</option>
+            <option value="custom">Custom range</option>
+          </select>
+          {datePreset === "custom" && (
+            <div className="date-range-fields">
+              <label>From<input className="field filter-date" type="date" value={dateFrom} max={dateTo || undefined} onChange={(e) => setDateFrom(e.target.value)} /></label>
+              <label>To<input className="field filter-date" type="date" value={dateTo} min={dateFrom || undefined} onChange={(e) => setDateTo(e.target.value)} /></label>
+            </div>
+          )}
           {filtersOn && (
             <button className="clear-filters" onClick={clearFilters}>
               Clear filters
@@ -348,7 +368,7 @@ export default function Dashboard({ onLogout }) {
           )}
         </section>
 
-        <section className="table-card">
+        <section className="table-card" aria-busy={loading}>
           <div className="table-heading">
             <div>
               <h2>Patient enquiries</h2>
@@ -356,16 +376,17 @@ export default function Dashboard({ onLogout }) {
                 {leads.length} {leads.length === 1 ? "record" : "records"}
               </p>
             </div>
-            <span>Sorted by newest</span>
+            <span className={loading ? "table-updating" : ""}>{loading && <i className="loading-spinner" />} {loading ? "Updating results…" : "Sorted by newest"}</span>
           </div>
 
-          {loading && leads.length === 0 && !loadError && (
-            <div className="empty-state" role="status">
-              <strong>Loading enquiries…</strong>Connecting to your clinic
-              workspace.
+          {loading && (
+            <div className="table-loading" role="status" aria-label="Loading enquiries">
+              {[0, 1, 2, 3].map((row) => <div className="skeleton-row" key={row}>
+                <i className="skeleton-avatar" /><div className="skeleton-lines"><i /><i /></div><i className="skeleton-pill" /><i className="skeleton-action" />
+              </div>)}
             </div>
           )}
-          {loadError && (
+          {!loading && loadError && (
             <div className="empty-state load-error" role="alert">
               <strong>Couldn’t load enquiries</strong>
               <span>{loadError}</span>
@@ -381,7 +402,7 @@ export default function Dashboard({ onLogout }) {
             </div>
           )}
 
-          {!loadError && leads.length > 0 && (
+          {!loading && !loadError && leads.length > 0 && (
             <>
               <div className="table-scroll">
                 <table className="leads-table">
@@ -482,7 +503,6 @@ export default function Dashboard({ onLogout }) {
                               l={l}
                               onAction={setAction}
                               onRemove={remove}
-                              onInbox={openInbox}
                             />
                           </td>
                         </tr>
@@ -543,7 +563,6 @@ export default function Dashboard({ onLogout }) {
                           l={l}
                           onAction={setAction}
                           onRemove={remove}
-                          onInbox={openInbox}
                         />
                       </div>
                     </article>
@@ -553,12 +572,6 @@ export default function Dashboard({ onLogout }) {
             </>
           )}
         </section>
-
-        {toast && (
-          <div className="toast" role="status">
-            {toast}
-          </div>
-        )}
 
         {action && (
           <ActionModal

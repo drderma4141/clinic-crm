@@ -55,9 +55,7 @@ export default function AddLeadModal({ onClose, onSaved }) {
             onChange={set("email")}
             className="field"
           />
-          <div
-            style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}
-          >
+          <div className="two-fields">
             <select value={f.source} onChange={set("source")} className="field">
               <option>Instagram</option>
               <option>Facebook</option>

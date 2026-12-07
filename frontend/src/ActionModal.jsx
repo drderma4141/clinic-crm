@@ -5,7 +5,6 @@ export default function ActionModal({ lead, status, onClose, onSaved }) {
   const [feedback, setFeedback] = useState("");
   const [followUpDate, setFollowUpDate] = useState("");
   const [phone, setPhone] = useState("");
-  const [inboxUrl, setInboxUrl] = useState("");
   const [saving, setSaving] = useState(false);
 
   const save = async (e) => {
@@ -14,7 +13,7 @@ export default function ActionModal({ lead, status, onClose, onSaved }) {
     try {
       await api(`/api/leads/${lead._id}/status`, {
         method: "PATCH",
-        body: { status, feedback, followUpDate, phone, inboxUrl },
+        body: { status, feedback, followUpDate, phone },
       });
       onSaved();
     } catch (e) {
@@ -46,20 +45,6 @@ export default function ActionModal({ lead, status, onClose, onSaved }) {
               inputMode="tel"
               className="field"
             />
-          )}
-          {!lead.inboxUrl && !lead.phone && (
-            <div>
-              <input
-                value={inboxUrl}
-                onChange={(e) => setInboxUrl(e.target.value)}
-                placeholder="Inbox chat ka link (optional)"
-                className="field"
-              />
-              <p className="field-help">
-                Inbox mein is patient ki chat kholkar browser ka address yahan
-                paste karo. Agli baar “Open chat” se seedha chat khulegi.
-              </p>
-            </div>
           )}
           <textarea
             required

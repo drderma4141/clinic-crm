@@ -122,11 +122,24 @@ app.get("/api/leads/stats", async (_, res) => {
 
 // List + filter (status, platform, paid/organic) + search
 app.get("/api/leads", async (req, res) => {
-  const { status, q, platform, type } = req.query;
+  const { status, q, platform, type, from, to } = req.query;
   const filter = {};
   if (status && status !== "all") filter.status = status;
   if (platform && platform !== "all") filter.source = platform;
   if (type && type !== "all") filter.leadType = type;
+  const start = from ? new Date(from) : null;
+  const end = to ? new Date(to) : null;
+  if ((start && Number.isNaN(start.getTime())) || (end && Number.isNaN(end.getTime()))) {
+    return res.status(400).json({ error: "Invalid date range" });
+  }
+  if (start || end) {
+    const range = {};
+    if (start) range.$gte = start;
+    if (end) range.$lte = end;
+    filter.$and = [
+      { $or: [{ leadTime: range }, { leadTime: null, createdAt: range }] },
+    ];
+  }
   if (q) {
     const r = new RegExp(escapeRegex(q), "i");
     filter.$or = [
