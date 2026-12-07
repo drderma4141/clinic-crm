@@ -9,16 +9,118 @@ const TABS = [
   ["contacted", "Contacted"],
   ["follow_up", "Follow-up"],
 ];
+const TYPES = ["Paid", "Organic", "Direct"];
 const label = { new: "New", contacted: "Contacted", follow_up: "Follow-up" };
+const INBOX = "https://business.facebook.com/latest/inbox/all";
+
+// Phone kabhi undefined ho sakta hai (Messenger/Instagram DM leads), isliye har jagah guard hai
+const digits = (p) => String(p ?? "").replace(/\D/g, "");
 const waLink = (p) => {
-  const d = p.replace(/\D/g, "");
+  const d = digits(p);
+  if (!d) return null;
   return `https://wa.me/${d.length === 10 ? "91" + d : d}`;
 };
+const fmtDate = (d) =>
+  new Date(d).toLocaleDateString("en-IN", { day: "numeric", month: "short" });
+const fmtDateTime = (d) =>
+  new Date(d).toLocaleString("en-IN", {
+    day: "numeric",
+    month: "short",
+    hour: "numeric",
+    minute: "2-digit",
+  });
+const initials = (n) =>
+  String(n || "?")
+    .trim()
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((w) => w[0])
+    .join("")
+    .toUpperCase() || "?";
+
+function dueInfo(lead, last) {
+  if (lead.status !== "follow_up" || !last?.followUpDate) return null;
+  const d = new Date(last.followUpDate);
+  d.setHours(0, 0, 0, 0);
+  const t = new Date();
+  t.setHours(0, 0, 0, 0);
+  const diff = Math.round((d - t) / 86400000);
+  if (diff < 0) return { text: `Overdue ${-diff}d`, tone: "late" };
+  if (diff === 0) return { text: "Due today", tone: "today" };
+  return { text: `Due ${fmtDate(last.followUpDate)}`, tone: "soon" };
+}
+
+function PlatformBadge({ source, channel }) {
+  const key =
+    source === "Instagram" ? "ig" : source === "Facebook" ? "fb" : "un";
+  return (
+    <span className="plat-badge">
+      <span className={`plat-ico ${key}`}>
+        {key === "fb" ? "f" : key === "un" ? "?" : ""}
+      </span>
+      {source || "Unknown"}
+      {channel ? ` · ${channel}` : ""}
+    </span>
+  );
+}
+
+function TypePill({ type }) {
+  if (!type) return null;
+  return <span className={`type-pill type-${type.toLowerCase()}`}>{type}</span>;
+}
+
+function Actions({ l, onAction, onRemove }) {
+  const wa = waLink(l.phone);
+  return (
+    <div className="row-actions">
+      {wa ? (
+        <a
+          href={wa}
+          target="_blank"
+          rel="noreferrer"
+          className="table-action table-action-wa"
+        >
+          WhatsApp
+        </a>
+      ) : (
+        <a
+          href={INBOX}
+          target="_blank"
+          rel="noreferrer"
+          className="table-action"
+        >
+          Open inbox
+        </a>
+      )}
+      <button
+        onClick={() => onAction({ lead: l, status: "contacted" })}
+        className="table-action"
+      >
+        Contacted
+      </button>
+      <button
+        onClick={() => onAction({ lead: l, status: "follow_up" })}
+        className="table-action table-action-gold"
+      >
+        Follow-up
+      </button>
+      <button
+        onClick={() => onRemove(l._id)}
+        className="table-delete"
+        aria-label={`Delete ${l.name}`}
+      >
+        Delete
+      </button>
+    </div>
+  );
+}
 
 export default function Dashboard({ onLogout }) {
   const [leads, setLeads] = useState([]);
   const [stats, setStats] = useState({});
   const [tab, setTab] = useState("all");
+  const [platform, setPlatform] = useState("all");
+  const [type, setType] = useState("all");
   const [q, setQ] = useState("");
   const [action, setAction] = useState(null); // { lead, status }
   const [adding, setAdding] = useState(false);
@@ -31,8 +133,9 @@ export default function Dashboard({ onLogout }) {
     setLoading(true);
     setLoadError("");
     try {
+      const qs = `status=${tab}&platform=${platform}&type=${type}&q=${encodeURIComponent(q)}`;
       const [l, s] = await Promise.all([
-        api(`/api/leads?status=${tab}&q=${encodeURIComponent(q)}`),
+        api(`/api/leads?${qs}`),
         api("/api/leads/stats"),
       ]);
       if (requestId !== requestSequence.current) return;
@@ -43,7 +146,7 @@ export default function Dashboard({ onLogout }) {
     } finally {
       if (requestId === requestSequence.current) setLoading(false);
     }
-  }, [tab, q]);
+  }, [tab, platform, type, q]);
 
   useEffect(() => {
     const t = setTimeout(load, 250);
@@ -52,187 +155,389 @@ export default function Dashboard({ onLogout }) {
 
   const remove = async (id) => {
     if (!confirm("Is lead ko delete karna hai?")) return;
-    await api(`/api/leads/${id}`, { method: "DELETE" });
-    load();
+    try {
+      await api(`/api/leads/${id}`, { method: "DELETE" });
+      load();
+    } catch (e) {
+      alert(e.message);
+    }
   };
 
+  const total = stats.total ?? 0;
+  const ig = stats.instagram ?? 0;
+  const fb = stats.facebook ?? 0;
+  const other = Math.max(total - ig - fb, 0);
+  const pct = (n) => (total ? Math.round(((n ?? 0) / total) * 100) : 0);
+
   const cards = [
-    ["Total leads", stats.total, "#2d2a24"],
-    ["New enquiries", stats.new, "#b48623"],
-    ["Contacted", stats.contacted, "#64836c"],
-    ["Follow-ups", stats.follow_up, "#9c7541"],
+    ["Total leads", total, "#2d2a24", "All enquiries"],
+    ["New", stats.new, "#4b84b8", "Waiting for first contact"],
+    [
+      "Contacted",
+      stats.contacted,
+      "#4f8a63",
+      `${pct(stats.contacted)}% of all leads`,
+    ],
+    ["Follow-ups", stats.follow_up, "#c89527", "Need a callback"],
+    ["Instagram", ig, "#d6336c", `${pct(ig)}% of all leads`],
+    ["Facebook", fb, "#1877f2", `${pct(fb)}% of all leads`],
   ];
+  const tabCount = {
+    all: total,
+    new: stats.new,
+    contacted: stats.contacted,
+    follow_up: stats.follow_up,
+  };
+  const platformChips = [
+    ["all", "All platforms", total],
+    ["Instagram", "Instagram", ig],
+    ["Facebook", "Facebook", fb],
+    ["Unknown", "Unknown", other],
+  ];
+  const filtersOn =
+    platform !== "all" || type !== "all" || q !== "" || tab !== "all";
+  const clearFilters = () => {
+    setTab("all");
+    setPlatform("all");
+    setType("all");
+    setQ("");
+  };
 
   return (
     <main className="app-shell">
-    <div className="dashboard">
-      <header className="topbar">
-        <div className="top-brand"><img src="/dr-derma-logo.png" alt="Dr Derma" /><span className="brand-caption">Clinic workspace</span></div>
-        <div className="top-actions">
-          <button onClick={load} className="outline-button" disabled={loading} aria-label="Refresh leads">
-            {loading ? "Loading…" : "Refresh"}
-          </button>
-          <button
-            onClick={() => setAdding(true)}
-            className="gold-button px-4 py-2.5 text-sm"
-          >
-            + Add Lead
-          </button>
-          <button
-            onClick={onLogout}
-            className="outline-button"
-          >
-            Logout
-          </button>
-        </div>
-      </header>
-
-      <section className="page-intro">
-        <div><p className="eyebrow">Dr Derma · Patient relations</p><h1>Lead overview</h1><p>Keep every enquiry moving toward better care.</p></div>
-      </section>
-
-      <section className="stats-grid">
-        {cards.map(([t, n, c], i) => (
-          <div key={t} className="stat-card" style={{ animationDelay: `${i * 65}ms` }}>
-            <p className="stat-label">{t}</p>
-            <p className="stat-number" style={{ color: c }}>{n ?? 0}</p>
+      <div className="dashboard">
+        <header className="topbar">
+          <div className="top-brand">
+            <img src="/dr-derma-logo.png" alt="Dr Derma" />
+            <span className="brand-caption">Clinic workspace</span>
           </div>
-        ))}
-      </section>
-
-      <section className="toolbar">
-        <div className="tabs" role="tablist" aria-label="Filter leads">
-          {TABS.map(([k, n]) => (
+          <div className="top-actions">
             <button
-              key={k}
-              onClick={() => setTab(k)}
-              role="tab" aria-selected={tab === k}
-              className={`tab ${tab === k ? "active" : ""}`}
+              onClick={load}
+              className="outline-button"
+              disabled={loading}
+              aria-label="Refresh leads"
             >
-              {n}
+              {loading ? "Loading…" : "Refresh"}
             </button>
-          ))}
-        </div>
-        <div className="search-wrap"><input
-          aria-label="Search leads"
-          value={q}
-          onChange={(e) => setQ(e.target.value)}
-          placeholder="Naam, phone ya treatment search karo..."
-          className="field"
-        /></div>
-      </section>
-
-      <section className="lead-list">
-        {loading && leads.length === 0 && !loadError && (
-          <div className="empty-state" role="status"><strong>Loading enquiries…</strong>Connecting to your clinic workspace.</div>
-        )}
-        {loadError && (
-          <div className="empty-state load-error" role="alert"><strong>Couldn’t load enquiries</strong><span>{loadError}</span><button className="gold-button retry-button" onClick={load}>Try again</button></div>
-        )}
-        {!loading && !loadError && leads.length === 0 && (
-          <div className="empty-state"><strong>No enquiries here yet</strong>Try another filter or add a new lead to get started.</div>
-        )}
-        {!loadError && leads.map((l, leadIndex) => {
-          const last = l.history.at(-1);
-          return (
-            <div
-              key={l._id}
-              className="lead-card"
-              style={{ animationDelay: `${Math.min(leadIndex * 35, 280)}ms` }}
+            <button
+              onClick={() => setAdding(true)}
+              className="gold-button px-4 py-2.5 text-sm"
             >
-              <div className="flex flex-wrap items-start justify-between gap-2">
-                <div>
-                  <div className="flex items-center gap-2">
-                    <h3 className="font-semibold text-lg">{l.name}</h3>
-                    <span className="status-pill">
-                      {label[l.status]}
-                    </span>
-                  </div>
-                  <p className="lead-meta">
-                    {l.phone} • {l.source}
-                    {l.treatment && ` • ${l.treatment}`}
-                    {l.campaign && ` • ${l.campaign}`}
-                  </p>
-                  <p className="lead-date">
-                    {new Date(l.createdAt).toLocaleString("en-IN")}
-                  </p>
-                </div>
-                <div className="contact-actions">
-                  <a
-                    href={`tel:${l.phone}`}
-                    className="small-action"
-                  >
-                    Call
-                  </a>
-                  <a
-                    href={waLink(l.phone)}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="small-action"
-                  >
-                    WhatsApp
-                  </a>
-                </div>
-              </div>
+              + Add Lead
+            </button>
+            <button onClick={onLogout} className="outline-button">
+              Logout
+            </button>
+          </div>
+        </header>
 
-              {last && (
-                <div className="feedback-box">
-                  <p>
-                    {last.feedback || "No feedback"}
-                  </p>
-                  <p className="feedback-date">
-                    {new Date(last.at).toLocaleString("en-IN")}
-                    {last.followUpDate &&
-                      ` • Follow-up: ${new Date(last.followUpDate).toLocaleDateString("en-IN")}`}
-                  </p>
-                </div>
-              )}
+        <section className="page-intro">
+          <div>
+            <p className="eyebrow">Dr Derma · Patient relations</p>
+            <h1>Lead overview</h1>
+            <p>Keep every enquiry moving toward better care.</p>
+          </div>
+        </section>
 
-              <div className="lead-buttons">
-                <button
-                  onClick={() => setAction({ lead: l, status: "contacted" })}
-                  className="border border-emerald-700 bg-emerald-700 text-white"
-                >
-                  Mark Contacted
-                </button>
-                <button
-                  onClick={() => setAction({ lead: l, status: "follow_up" })}
-                  className="border border-[#b8892b] bg-[#b8892b] text-white"
-                >
-                  Mark Follow-up
-                </button>
-                <button
-                  onClick={() => remove(l._id)}
-                  className="ml-auto border border-transparent bg-transparent text-red-500 hover:bg-red-50"
-                >
-                  Delete
-                </button>
-              </div>
+        <section className="stats-grid">
+          {cards.map(([t, n, c, hint], i) => (
+            <div
+              key={t}
+              className="stat-card"
+              style={{ animationDelay: `${i * 55}ms`, "--accent": c }}
+            >
+              <p className="stat-label">{t}</p>
+              <p className="stat-number" style={{ color: c }}>
+                {n ?? 0}
+              </p>
+              <span className="stat-hint">{hint}</span>
             </div>
-          );
-        })}
-      </section>
+          ))}
+        </section>
 
-      {action && (
-        <ActionModal
-          {...action}
-          onClose={() => setAction(null)}
-          onSaved={() => {
-            setAction(null);
-            load();
-          }}
-        />
-      )}
-      {adding && (
-        <AddLeadModal
-          onClose={() => setAdding(false)}
-          onSaved={() => {
-            setAdding(false);
-            load();
-          }}
-        />
-      )}
-    </div>
+        <section className="toolbar">
+          <div
+            className="tabs"
+            role="tablist"
+            aria-label="Filter leads by status"
+          >
+            {TABS.map(([k, n]) => (
+              <button
+                key={k}
+                onClick={() => setTab(k)}
+                role="tab"
+                aria-selected={tab === k}
+                className={`tab ${tab === k ? "active" : ""}`}
+              >
+                {n}
+                <span className="tab-count">{tabCount[k] ?? 0}</span>
+              </button>
+            ))}
+          </div>
+          <div className="search-wrap">
+            <input
+              aria-label="Search leads"
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+              placeholder="Naam, phone, treatment ya ad id search karo..."
+              className="field"
+            />
+          </div>
+        </section>
+
+        <section className="filter-row">
+          <span className="filter-label">Source</span>
+          <div className="chip-group">
+            {platformChips.map(([k, n, c]) => (
+              <button
+                key={k}
+                onClick={() => setPlatform(k)}
+                className={`chip ${platform === k ? "active" : ""}`}
+              >
+                {n} <b>{c}</b>
+              </button>
+            ))}
+          </div>
+          <span className="filter-label">Type</span>
+          <select
+            className="field filter-select"
+            value={type}
+            onChange={(e) => setType(e.target.value)}
+            aria-label="Lead type"
+          >
+            <option value="all">Paid + Organic + Direct</option>
+            {TYPES.map((t) => (
+              <option key={t}>{t}</option>
+            ))}
+          </select>
+          {filtersOn && (
+            <button className="clear-filters" onClick={clearFilters}>
+              Clear filters
+            </button>
+          )}
+        </section>
+
+        <section className="table-card">
+          <div className="table-heading">
+            <div>
+              <h2>Patient enquiries</h2>
+              <p>
+                {leads.length} {leads.length === 1 ? "record" : "records"}
+              </p>
+            </div>
+            <span>Sorted by newest</span>
+          </div>
+
+          {loading && leads.length === 0 && !loadError && (
+            <div className="empty-state" role="status">
+              <strong>Loading enquiries…</strong>Connecting to your clinic
+              workspace.
+            </div>
+          )}
+          {loadError && (
+            <div className="empty-state load-error" role="alert">
+              <strong>Couldn’t load enquiries</strong>
+              <span>{loadError}</span>
+              <button className="gold-button retry-button" onClick={load}>
+                Try again
+              </button>
+            </div>
+          )}
+          {!loading && !loadError && leads.length === 0 && (
+            <div className="empty-state">
+              <strong>No enquiries here yet</strong>Try another filter or add a
+              new lead to get started.
+            </div>
+          )}
+
+          {!loadError && leads.length > 0 && (
+            <>
+              <div className="table-scroll">
+                <table className="leads-table">
+                  <thead>
+                    <tr>
+                      <th>Patient</th>
+                      <th>Source</th>
+                      <th>Contact</th>
+                      <th>Treatment / Ad</th>
+                      <th>Status</th>
+                      <th>Last activity</th>
+                      <th>Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {leads.map((l) => {
+                      const last = (l.history || []).at(-1);
+                      const due = dueInfo(l, last);
+                      return (
+                        <tr key={l._id}>
+                          <td>
+                            <div className="person">
+                              <span className="avatar">{initials(l.name)}</span>
+                              <div>
+                                <strong className="patient-name">
+                                  {l.name}
+                                </strong>
+                                <span className="cell-subtle">
+                                  {fmtDateTime(l.leadTime || l.createdAt)}
+                                </span>
+                              </div>
+                            </div>
+                          </td>
+                          <td>
+                            <PlatformBadge
+                              source={l.source}
+                              channel={l.channel}
+                            />
+                            <div>
+                              <TypePill type={l.leadType} />
+                            </div>
+                          </td>
+                          <td>
+                            {l.phone ? (
+                              <a className="phone-link" href={`tel:${l.phone}`}>
+                                {l.phone}
+                              </a>
+                            ) : (
+                              <span className="no-phone">No phone yet</span>
+                            )}
+                            {l.email && (
+                              <span className="cell-subtle">{l.email}</span>
+                            )}
+                          </td>
+                          <td>
+                            {l.treatment || (
+                              <span className="cell-muted">Not specified</span>
+                            )}
+                            {l.campaign && (
+                              <span className="cell-subtle">{l.campaign}</span>
+                            )}
+                            {l.adId && (
+                              <span className="cell-subtle">
+                                Ad …{l.adId.slice(-6)}
+                              </span>
+                            )}
+                          </td>
+                          <td>
+                            <span className={`status-pill status-${l.status}`}>
+                              {label[l.status]}
+                            </span>
+                            {due && (
+                              <div>
+                                <span className={`due due-${due.tone}`}>
+                                  {due.text}
+                                </span>
+                              </div>
+                            )}
+                          </td>
+                          <td>
+                            {last ? (
+                              <>
+                                <span className="activity-text">
+                                  {last.feedback || "No feedback"}
+                                </span>
+                                <span className="cell-subtle">
+                                  {fmtDate(last.at)}
+                                </span>
+                              </>
+                            ) : (
+                              <span className="cell-muted">
+                                No activity yet
+                              </span>
+                            )}
+                          </td>
+                          <td>
+                            <Actions
+                              l={l}
+                              onAction={setAction}
+                              onRemove={remove}
+                            />
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+
+              <div className="lead-cards">
+                {leads.map((l) => {
+                  const last = (l.history || []).at(-1);
+                  const due = dueInfo(l, last);
+                  return (
+                    <article key={l._id} className="lead-card">
+                      <div className="lead-card-top">
+                        <div className="person">
+                          <span className="avatar">{initials(l.name)}</span>
+                          <div>
+                            <h3 className="lead-name">{l.name}</h3>
+                            <p className="lead-date">
+                              {fmtDateTime(l.leadTime || l.createdAt)}
+                            </p>
+                          </div>
+                        </div>
+                        <span className={`status-pill status-${l.status}`}>
+                          {label[l.status]}
+                        </span>
+                      </div>
+                      <div className="lead-badges">
+                        <PlatformBadge source={l.source} channel={l.channel} />
+                        {l.leadType && <TypePill type={l.leadType} />}
+                        {due && (
+                          <span className={`due due-${due.tone}`}>
+                            {due.text}
+                          </span>
+                        )}
+                      </div>
+                      <p className="lead-meta">
+                        {l.phone ? (
+                          <a className="phone-link" href={`tel:${l.phone}`}>
+                            {l.phone}
+                          </a>
+                        ) : (
+                          <span className="no-phone">No phone yet</span>
+                        )}
+                        {l.treatment && ` · ${l.treatment}`}
+                        {l.campaign && ` · ${l.campaign}`}
+                      </p>
+                      {last && (
+                        <div className="feedback-box">
+                          <p>{last.feedback || "No feedback"}</p>
+                          <p className="feedback-date">{fmtDate(last.at)}</p>
+                        </div>
+                      )}
+                      <div style={{ marginTop: 14 }}>
+                        <Actions l={l} onAction={setAction} onRemove={remove} />
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            </>
+          )}
+        </section>
+
+        {action && (
+          <ActionModal
+            {...action}
+            onClose={() => setAction(null)}
+            onSaved={() => {
+              setAction(null);
+              load();
+            }}
+          />
+        )}
+        {adding && (
+          <AddLeadModal
+            onClose={() => setAdding(false)}
+            onSaved={() => {
+              setAdding(false);
+              load();
+            }}
+          />
+        )}
+      </div>
     </main>
   );
 }

@@ -4,6 +4,12 @@ import cors from "cors";
 import mongoose from "mongoose";
 import jwt from "jsonwebtoken";
 import Lead from "./models/Lead.js";
+import {
+  normalizeLead,
+  normalizePhone,
+  isValid,
+  upsertLeads,
+} from "./leadTools.js";
 
 const app = express();
 const allowedOrigins = (
@@ -16,24 +22,35 @@ const isLocalNetworkOrigin = (origin) => {
   try {
     const { protocol, hostname } = new URL(origin);
     if (protocol !== "http:") return false;
-    return hostname === "localhost" || hostname.endsWith(".local") ||
-      /^127\./.test(hostname) || /^10\./.test(hostname) ||
+    return (
+      hostname === "localhost" ||
+      hostname.endsWith(".local") ||
+      /^127\./.test(hostname) ||
+      /^10\./.test(hostname) ||
       /^192\.168\./.test(hostname) ||
-      /^172\.(1[6-9]|2\d|3[01])\./.test(hostname);
+      /^172\.(1[6-9]|2\d|3[01])\./.test(hostname)
+    );
   } catch {
     return false;
   }
 };
-app.use(cors({
-  origin(origin, callback) {
-    if (!origin || allowedOrigins.includes(origin) || isLocalNetworkOrigin(origin)) {
-      callback(null, true);
-    } else {
-      callback(new Error("Origin is not allowed by CORS"));
-    }
-  },
-}));
-app.use(express.json());
+app.use(
+  cors({
+    origin(origin, callback) {
+      if (
+        !origin ||
+        allowedOrigins.includes(origin) ||
+        isLocalNetworkOrigin(origin)
+      ) {
+        callback(null, true);
+      } else {
+        callback(new Error("Origin is not allowed by CORS"));
+      }
+    },
+  }),
+);
+app.use(express.json({ limit: "2mb" }));
+app.use(express.urlencoded({ extended: true }));
 
 const escapeRegex = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
@@ -47,6 +64,24 @@ app.post("/api/login", (req, res) => {
     expiresIn: "30d",
   });
   res.json({ token });
+});
+
+// Instant Form leads ke liye (Make.com yahan bhejega), secret key se protected
+app.post("/api/webhook/lead", async (req, res) => {
+  if (
+    !process.env.WEBHOOK_KEY ||
+    req.headers["x-api-key"] !== process.env.WEBHOOK_KEY
+  )
+    return res.status(401).json({ error: "Unauthorized" });
+  const lead = normalizeLead(req.body);
+  if (!lead.phone && !lead.email) {
+    console.log(
+      "Webhook: phone/email nahi mila. Fields:",
+      Object.keys(req.body),
+    );
+    return res.status(400).json({ error: "Phone or email missing" });
+  }
+  res.json({ ok: true, ...(await upsertLeads([lead])) });
 });
 
 // Auth middleware
@@ -63,27 +98,57 @@ const auth = (req, res, next) => {
 };
 app.use("/api/leads", auth);
 
-// Stats
+// Stats (status + platform wise)
 app.get("/api/leads/stats", async (_, res) => {
-  const [total, newL, contacted, followUp] = await Promise.all([
-    Lead.countDocuments(),
-    Lead.countDocuments({ status: "new" }),
-    Lead.countDocuments({ status: "contacted" }),
-    Lead.countDocuments({ status: "follow_up" }),
-  ]);
-  res.json({ total, new: newL, contacted, follow_up: followUp });
+  const c = (f) => Lead.countDocuments(f);
+  const [total, newL, contacted, followUp, instagram, facebook] =
+    await Promise.all([
+      c({}),
+      c({ status: "new" }),
+      c({ status: "contacted" }),
+      c({ status: "follow_up" }),
+      c({ source: "Instagram" }),
+      c({ source: "Facebook" }),
+    ]);
+  res.json({
+    total,
+    new: newL,
+    contacted,
+    follow_up: followUp,
+    instagram,
+    facebook,
+  });
 });
 
-// List + filter + search
+// List + filter (status, platform, paid/organic) + search
 app.get("/api/leads", async (req, res) => {
-  const { status, q } = req.query;
+  const { status, q, platform, type } = req.query;
   const filter = {};
   if (status && status !== "all") filter.status = status;
+  if (platform && platform !== "all") filter.source = platform;
+  if (type && type !== "all") filter.leadType = type;
   if (q) {
     const r = new RegExp(escapeRegex(q), "i");
-    filter.$or = [{ name: r }, { phone: r }, { treatment: r }];
+    filter.$or = [
+      { name: r },
+      { phone: r },
+      { treatment: r },
+      { campaign: r },
+      { adId: r },
+    ];
   }
-  res.json(await Lead.find(filter).sort({ createdAt: -1 }));
+  res.json(
+    await Lead.find(filter).sort({ leadTime: -1, createdAt: -1 }).limit(1000),
+  );
+});
+
+// CSV import (frontend se chunks mein aata hai)
+app.post("/api/leads/import", async (req, res) => {
+  const rows = Array.isArray(req.body.rows) ? req.body.rows.slice(0, 500) : [];
+  const leads = rows.map(normalizeLead).filter(isValid);
+  const invalid = rows.length - leads.length;
+  if (!leads.length) return res.json({ added: 0, duplicates: 0, invalid });
+  res.json({ ...(await upsertLeads(leads)), invalid });
 });
 
 // Add lead
@@ -95,13 +160,15 @@ app.post("/api/leads", async (req, res) => {
   }
 });
 
-// Mark contacted / follow_up with feedback
+// Mark contacted / follow_up with feedback (phone mile to wahi save)
 app.patch("/api/leads/:id/status", async (req, res) => {
-  const { status, feedback, followUpDate } = req.body;
+  const { status, feedback, followUpDate, phone } = req.body;
   if (!["contacted", "follow_up"].includes(status))
     return res.status(400).json({ error: "Invalid status" });
   const lead = await Lead.findById(req.params.id);
   if (!lead) return res.status(404).json({ error: "Lead not found" });
+  const ph = normalizePhone(phone);
+  if (ph.length >= 10) lead.phone = ph;
   lead.status = status;
   lead.history.push({
     type: status,
