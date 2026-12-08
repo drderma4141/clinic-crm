@@ -4,6 +4,7 @@ import cors from "cors";
 import mongoose from "mongoose";
 import jwt from "jsonwebtoken";
 import Lead from "./models/Lead.js";
+import metaRouter from "./metaWebhook.js";
 import {
   normalizeLead,
   normalizePhone,
@@ -49,12 +50,20 @@ app.use(
     },
   }),
 );
-app.use(express.json({ limit: "2mb" }));
+app.use(
+  express.json({
+    limit: "2mb",
+    verify: (req, _res, buf) => {
+      req.rawBody = buf;
+    },
+  }),
+);
 app.use(express.urlencoded({ extended: true }));
 
 const escapeRegex = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 app.get("/health", (_, res) => res.send("ok"));
+app.use("/webhook/meta", metaRouter);
 
 // Login
 app.post("/api/login", (req, res) => {
@@ -129,7 +138,10 @@ app.get("/api/leads", async (req, res) => {
   if (type && type !== "all") filter.leadType = type;
   const start = from ? new Date(from) : null;
   const end = to ? new Date(to) : null;
-  if ((start && Number.isNaN(start.getTime())) || (end && Number.isNaN(end.getTime()))) {
+  if (
+    (start && Number.isNaN(start.getTime())) ||
+    (end && Number.isNaN(end.getTime()))
+  ) {
     return res.status(400).json({ error: "Invalid date range" });
   }
   if (start || end) {

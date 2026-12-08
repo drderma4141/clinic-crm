@@ -1,6 +1,6 @@
 // Resolve the API on the machine serving the UI. This also works when the CRM
 // is opened from a tablet on the clinic Wi-Fi instead of the host computer.
-const BASE = (import.meta.env.VITE_API_URL || `${window.location.protocol}//${window.location.hostname}:5000`).replace(/\/$/, '');
+const BASE = (import.meta.env.VITE_API_URL || `${window.location.protocol}//${window.location.hostname}:5500`).replace(/\/$/, '');
 
 export async function api(path, opts = {}) {
   const token = localStorage.getItem('token');
