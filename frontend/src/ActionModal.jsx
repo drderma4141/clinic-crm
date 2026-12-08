@@ -11,6 +11,11 @@ export default function ActionModal({ lead, status, onClose, onSaved }) {
     e.preventDefault();
     setSaving(true);
     try {
+      if (status === "not_interested") {
+        await api(`/api/leads/${lead._id}/not-interested`, { method: "PATCH" });
+        onSaved();
+        return;
+      }
       await api(`/api/leads/${lead._id}/status`, {
         method: "PATCH",
         body: { status, feedback, followUpDate, phone },
@@ -30,13 +35,14 @@ export default function ActionModal({ lead, status, onClose, onSaved }) {
         className="modal-card"
       >
         <h2>
-          {status === "contacted" ? "Mark as Contacted" : "Mark as Follow-up"}
+          {status === "contacted" ? "Mark as Contacted" : status === "follow_up" ? "Mark as Follow-up" : "Mark as Not Interested"}
         </h2>
         <p className="modal-subtitle">
           {lead.name}
           {lead.phone ? ` • ${lead.phone}` : ""}
         </p>
         <div className="modal-form">
+          {status === "not_interested" ? <p className="modal-subtitle">This lead will be marked and automatically removed after 7 days.</p> : <>
           {!lead.phone && (
             <input
               value={phone}
@@ -67,6 +73,7 @@ export default function ActionModal({ lead, status, onClose, onSaved }) {
               />
             </div>
           )}
+          </>}
           <div className="modal-actions">
             <button type="button" onClick={onClose} className="outline-button">
               Cancel

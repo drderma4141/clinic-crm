@@ -25,9 +25,10 @@ const leadSchema = new mongoose.Schema(
     leadTime: { type: Date, default: Date.now },
     status: {
       type: String,
-      enum: ["new", "contacted", "follow_up"],
+      enum: ["new", "contacted", "follow_up", "not_interested"],
       default: "new",
     },
+    notInterestedAt: { type: Date, default: null, index: { expires: 0 } },
     history: [historySchema],
   },
   { timestamps: true },

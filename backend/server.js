@@ -212,6 +212,22 @@ app.patch("/api/leads/:id/status", async (req, res) => {
   res.json(lead);
 });
 
+// Mark a lead as not interested. MongoDB TTL removes the record seven days later.
+app.patch("/api/leads/:id/not-interested", async (req, res) => {
+  const lead = await Lead.findByIdAndUpdate(
+    req.params.id,
+    {
+      $set: {
+        status: "not_interested",
+        notInterestedAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
+      },
+    },
+    { new: true, runValidators: true },
+  );
+  if (!lead) return res.status(404).json({ error: "Lead not found" });
+  res.json(lead);
+});
+
 // Delete
 app.delete("/api/leads/:id", async (req, res) => {
   await Lead.findByIdAndDelete(req.params.id);

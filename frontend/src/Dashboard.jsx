@@ -10,7 +10,7 @@ const TABS = [
   ["follow_up", "Follow-up"],
 ];
 const TYPES = ["Paid", "Organic", "Direct"];
-const label = { new: "New", contacted: "Contacted", follow_up: "Follow-up" };
+const label = { new: "New", contacted: "Contacted", follow_up: "Follow-up", not_interested: "Not interested" };
 
 // Phone kabhi undefined ho sakta hai (Messenger/Instagram DM leads), isliye har jagah guard hai
 const digits = (p) => String(p ?? "").replace(/\D/g, "");
@@ -110,6 +110,7 @@ function Actions({ l, onAction, onRemove }) {
       >
         Follow-up
       </button>
+      {l.status !== "not_interested" && <button onClick={() => onAction({ lead: l, status: "not_interested" })} className="table-action table-action-not-interested">Not interested</button>}
       <button
         onClick={() => onRemove(l._id)}
         className="table-delete"
@@ -127,19 +128,22 @@ export default function Dashboard({ onLogout }) {
   const [tab, setTab] = useState("all");
   const [platform, setPlatform] = useState("all");
   const [type, setType] = useState("all");
-  const [datePreset, setDatePreset] = useState("all");
-  const [dateFrom, setDateFrom] = useState("");
-  const [dateTo, setDateTo] = useState("");
+  const [datePreset, setDatePreset] = useState("today");
+  const [dateFrom, setDateFrom] = useState(() => dateInputValue(new Date()));
+  const [dateTo, setDateTo] = useState(() => dateInputValue(new Date()));
   const [q, setQ] = useState("");
   const [action, setAction] = useState(null); // { lead, status }
   const [adding, setAdding] = useState(false);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
   const requestSequence = useRef(0);
+  const seenIds = useRef(null);
+  const seenQuery = useRef("");
+  const [newLeadToast, setNewLeadToast] = useState(null);
 
   const load = useCallback(async () => {
     const requestId = ++requestSequence.current;
-    setLoading(true);
+    if (seenIds.current === null) setLoading(true);
     setLoadError("");
     try {
       const params = new URLSearchParams({ status: tab, platform, type, q });
@@ -150,6 +154,14 @@ export default function Dashboard({ onLogout }) {
         api("/api/leads/stats"),
       ]);
       if (requestId !== requestSequence.current) return;
+      const queryKey = params.toString();
+      const ids = new Set(l.map((lead) => lead._id));
+      if (seenIds.current && seenQuery.current === queryKey) {
+        const addedLead = l.find((lead) => !seenIds.current.has(lead._id));
+        if (addedLead) setNewLeadToast(addedLead);
+      }
+      seenQuery.current = queryKey;
+      seenIds.current = ids;
       setLeads(l);
       setStats(s);
     } catch (error) {
@@ -160,9 +172,18 @@ export default function Dashboard({ onLogout }) {
   }, [tab, platform, type, q, dateFrom, dateTo]);
 
   useEffect(() => {
-    const t = setTimeout(load, 250);
+    const t = setTimeout(load, 150);
     return () => clearTimeout(t);
   }, [load]);
+  useEffect(() => {
+    const interval = setInterval(load, 12000);
+    return () => clearInterval(interval);
+  }, [load]);
+  useEffect(() => {
+    if (!newLeadToast) return;
+    const timer = setTimeout(() => setNewLeadToast(null), 5000);
+    return () => clearTimeout(timer);
+  }, [newLeadToast]);
 
   const remove = async (id) => {
     if (!confirm("Is lead ko delete karna hai?")) return;
@@ -212,9 +233,10 @@ export default function Dashboard({ onLogout }) {
     setPlatform("all");
     setType("all");
     setQ("");
-    setDatePreset("all");
-    setDateFrom("");
-    setDateTo("");
+    setDatePreset("today");
+    const today = dateInputValue(new Date());
+    setDateFrom(today);
+    setDateTo(today);
   };
   const updateDatePreset = (preset) => {
     setDatePreset(preset);
@@ -225,6 +247,18 @@ export default function Dashboard({ onLogout }) {
       const today = dateInputValue(new Date());
       setDateFrom(today);
       setDateTo(today);
+    } else if (preset === "yesterday") {
+      const yesterday = offsetDate(-1);
+      setDateFrom(yesterday);
+      setDateTo(yesterday);
+    } else if (preset === "week") {
+      const today = new Date();
+      setDateFrom(offsetDate(-((today.getDay() + 6) % 7)));
+      setDateTo(dateInputValue(today));
+    } else if (preset === "month") {
+      const today = new Date();
+      setDateFrom(dateInputValue(new Date(today.getFullYear(), today.getMonth(), 1)));
+      setDateTo(dateInputValue(today));
     } else if (preset === "7d" || preset === "30d") {
       setDateFrom(offsetDate(preset === "7d" ? -6 : -29));
       setDateTo(dateInputValue(new Date()));
@@ -349,10 +383,10 @@ export default function Dashboard({ onLogout }) {
             onChange={(e) => updateDatePreset(e.target.value)}
             aria-label="Filter leads by date"
           >
-            <option value="all">All dates</option>
             <option value="today">Today</option>
-            <option value="7d">Last 7 days</option>
-            <option value="30d">Last 30 days</option>
+            <option value="yesterday">Yesterday</option>
+            <option value="week">This week</option>
+            <option value="month">This month</option>
             <option value="custom">Custom range</option>
           </select>
           {datePreset === "custom" && (
@@ -591,6 +625,12 @@ export default function Dashboard({ onLogout }) {
               load();
             }}
           />
+        )}
+        {newLeadToast && (
+          <aside className="new-lead-toast" role="status" key={newLeadToast._id}>
+            <span className="new-lead-toast-icon">✦</span>
+            <div><small>New enquiry received</small><strong>{newLeadToast.name}</strong><span>{newLeadToast.source || "New patient lead"} · added just now</span></div>
+          </aside>
         )}
       </div>
     </main>
