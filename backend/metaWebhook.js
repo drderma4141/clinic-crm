@@ -133,7 +133,9 @@ router.get("/", (req, res) => {
 
 // Live events yahan aate hain
 router.post("/", (req, res) => {
-  if (!validSignature(req)) return res.sendStatus(401);
+  const ok = validSignature(req);
+  console.log(`Meta webhook request aayi, signature ${ok ? "sahi" : "GALAT"}`);
+  if (!ok) return res.sendStatus(401);
   res.sendStatus(200); // pehle jaldi se 200, phir kaam
   handleBody(req.body).catch((e) =>
     console.error("Meta webhook error:", e.message),
