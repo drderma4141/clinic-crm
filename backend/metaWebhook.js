@@ -39,26 +39,40 @@ function toDate(ts) {
   return new Date(n < 1e12 ? n * 1000 : n);
 }
 
-async function fetchName(id, platform) {
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// Naam Page ki conversations se nikalta hai (User Profile API tumhari app par band hai)
+async function fetchName(id, platform, pageId) {
   const fallback = `${platform} user`;
   const token = process.env.META_PAGE_TOKEN;
-  if (!token) return fallback;
+  if (!token || !pageId) return fallback;
+  const plat = platform === "Instagram" ? "instagram" : "messenger";
+
+  const search = async (extra) => {
+    const url = `${GRAPH}/${pageId}/conversations?platform=${plat}&fields=participants&limit=20${extra}&access_token=${token}`;
+    const j = await (await fetch(url)).json();
+    if (j.error) {
+      console.log("Naam API error:", j.error.message);
+      return "";
+    }
+    for (const c of j.data || [])
+      for (const p of c.participants?.data || [])
+        if (p.id === id) return p.name || p.username || "";
+    return "";
+  };
+
   try {
-    const fields =
-      platform === "Instagram" ? "name,username" : "name,first_name,last_name";
-    const r = await fetch(
-      `${GRAPH}/${id}?fields=${fields}&access_token=${token}`,
-    );
-    const j = await r.json();
-    return (
-      j.name ||
-      [j.first_name, j.last_name].filter(Boolean).join(" ") ||
-      j.username ||
-      fallback
-    );
-  } catch {
-    return fallback;
+    for (let i = 0; i < 2; i++) {
+      // Pehle sirf is user ki conversation, na mile to sabse taaza 20 conversations
+      const name = (await search(`&user_id=${id}`)) || (await search(""));
+      if (name) return name;
+      await sleep(2000); // message abhi abhi aaya hai, conversation banne mein der lag sakti hai
+    }
+  } catch (e) {
+    console.log("Naam nikaalne mein dikkat:", e.message);
   }
+  console.log("Naam nahi mila, fallback use hua");
+  return fallback;
 }
 
 async function handleEvent(ev, pageId, platform) {
@@ -70,18 +84,21 @@ async function handleEvent(ev, pageId, platform) {
   const phone = extractPhone(ev.message?.text);
   const externalId = `meta:${senderId}`;
 
-  if (await Lead.exists({ externalId })) {
-    // Purani lead: bas phone mila ho to jod do
-    if (phone) {
-      await Lead.updateOne(
-        { externalId, $or: [{ phone: { $exists: false } }, { phone: "" }] },
-        { $set: { phone } },
-      );
+  const existing = await Lead.findOne({ externalId }).select("name phone");
+  if (existing) {
+    // Purani lead: phone mila ho to jod do, naam adhura ("... user") ho to dobara try
+    const set = {};
+    if (phone && !existing.phone) set.phone = phone;
+    if (/ user$/.test(existing.name)) {
+      const n = await fetchName(senderId, platform, pageId);
+      if (n && !/ user$/.test(n)) set.name = n;
     }
+    if (Object.keys(set).length)
+      await Lead.updateOne({ externalId }, { $set: set });
     return;
   }
 
-  const name = await fetchName(senderId, platform);
+  const name = await fetchName(senderId, platform, pageId);
   try {
     await Lead.updateOne(
       { externalId },
