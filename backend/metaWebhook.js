@@ -45,11 +45,13 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function fetchName(id, platform, pageId) {
   const fallback = `${platform} user`;
   const token = process.env.META_PAGE_TOKEN;
-  if (!token || !pageId) return fallback;
+  // Instagram events mein entry.id Instagram account ki ID hoti hai, conversations ke liye Facebook Page ki ID chahiye
+  const convPageId = process.env.META_PAGE_ID || pageId;
+  if (!token || !convPageId) return fallback;
   const plat = platform === "Instagram" ? "instagram" : "messenger";
 
   const search = async (extra) => {
-    const url = `${GRAPH}/${pageId}/conversations?platform=${plat}&fields=participants&limit=20${extra}&access_token=${token}`;
+    const url = `${GRAPH}/${convPageId}/conversations?platform=${plat}&fields=participants&limit=20${extra}&access_token=${token}`;
     const j = await (await fetch(url)).json();
     if (j.error) {
       console.log("Naam API error:", j.error.message);
