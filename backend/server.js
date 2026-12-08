@@ -5,6 +5,7 @@ import mongoose from "mongoose";
 import jwt from "jsonwebtoken";
 import Lead from "./models/Lead.js";
 import metaRouter from "./metaWebhook.js";
+import { privacyHtml, deletionHtml } from "./legalPages.js";
 import {
   normalizeLead,
   normalizePhone,
@@ -64,6 +65,8 @@ const escapeRegex = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 app.get("/health", (_, res) => res.send("ok"));
 app.use("/webhook/meta", metaRouter);
+app.get("/privacy", (_, res) => res.type("html").send(privacyHtml));
+app.get("/data-deletion", (_, res) => res.type("html").send(deletionHtml));
 
 // Login
 app.post("/api/login", (req, res) => {
