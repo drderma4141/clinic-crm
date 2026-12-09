@@ -1228,6 +1228,41 @@ button {
 .skeleton-pill { width:76px; height:22px; border-radius:999px; }
 .skeleton-action { width:100px; height:29px; border-radius:8px; }
 .contact-unavailable { color:#716d64; background:#f8f7f4; }
+.date-filter-panel {
+  margin: 0 0 16px;
+  padding: 0;
+}
+.date-filter-heading { margin: 0 0 12px; }
+.date-filter-eyebrow {
+  display:block;
+  margin-bottom:5px;
+  color:#6250ee;
+  font-size:10px;
+  font-weight:800;
+  letter-spacing:.18em;
+  text-transform:uppercase;
+}
+.date-filter-heading h2 { margin:0; color:#282638; font-size:19px; font-weight:700; }
+.date-preset-buttons { display:flex; flex-wrap:wrap; gap:8px; }
+.date-preset-button {
+  min-height:42px;
+  padding:0 15px;
+  border:1px solid #e1e2ed;
+  border-radius:11px;
+  background:#fff;
+  color:#55546a;
+  font-size:12px;
+  font-weight:650;
+  transition:background .16s,border-color .16s,color .16s,box-shadow .16s,transform .16s;
+}
+.date-preset-button:hover { border-color:#a49af7; color:#5142d9; transform:translateY(-1px); }
+.date-preset-button.active { border-color:#6754ed; background:#6754ed; color:#fff; box-shadow:0 5px 14px rgba(103,84,237,.2); }
+.date-filter-panel .date-range-fields { margin-top:12px; }
+@media(max-width:560px) {
+  .date-preset-buttons { gap:7px; }
+  .date-preset-button { min-height:40px; padding:0 12px; font-size:11px; }
+  .date-filter-panel .date-range-fields { grid-column:auto; }
+}
 @keyframes spin { to { transform:rotate(360deg); } }
 @keyframes skeleton-shine { to { background-position:-200% 0; } }
 @media(max-width:900px) {

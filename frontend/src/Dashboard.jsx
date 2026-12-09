@@ -351,6 +351,24 @@ export default function Dashboard({ onLogout }) {
           </div>
         </section>
 
+        <section className="date-filter-panel" aria-label="Filter leads by date">
+          <div className="date-filter-heading">
+            <span className="date-filter-eyebrow">Refine your view</span>
+            <h2>Filters</h2>
+          </div>
+          <div className="date-preset-buttons" role="group" aria-label="Date range">
+            {[["today", "Today"], ["yesterday", "Yesterday"], ["week", "This week"], ["month", "This month"], ["custom", "+ Custom dates"]].map(([key, title]) => (
+              <button key={key} type="button" onClick={() => updateDatePreset(key)} className={`date-preset-button ${datePreset === key ? "active" : ""}`} aria-pressed={datePreset === key}>{title}</button>
+            ))}
+          </div>
+          {datePreset === "custom" && (
+            <div className="date-range-fields">
+              <label>From<input className="field filter-date" type="date" value={dateFrom} max={dateTo || undefined} onChange={(e) => setDateFrom(e.target.value)} /></label>
+              <label>To<input className="field filter-date" type="date" value={dateTo} min={dateFrom || undefined} onChange={(e) => setDateTo(e.target.value)} /></label>
+            </div>
+          )}
+        </section>
+
         <section className="filter-row">
           <span className="filter-label">Source</span>
           <div className="chip-group">
@@ -376,25 +394,6 @@ export default function Dashboard({ onLogout }) {
               <option key={t}>{t}</option>
             ))}
           </select>
-          <span className="filter-label date-filter-label">Date</span>
-          <select
-            className="field filter-select date-preset"
-            value={datePreset}
-            onChange={(e) => updateDatePreset(e.target.value)}
-            aria-label="Filter leads by date"
-          >
-            <option value="today">Today</option>
-            <option value="yesterday">Yesterday</option>
-            <option value="week">This week</option>
-            <option value="month">This month</option>
-            <option value="custom">Custom range</option>
-          </select>
-          {datePreset === "custom" && (
-            <div className="date-range-fields">
-              <label>From<input className="field filter-date" type="date" value={dateFrom} max={dateTo || undefined} onChange={(e) => setDateFrom(e.target.value)} /></label>
-              <label>To<input className="field filter-date" type="date" value={dateTo} min={dateFrom || undefined} onChange={(e) => setDateTo(e.target.value)} /></label>
-            </div>
-          )}
           {filtersOn && (
             <button className="clear-filters" onClick={clearFilters}>
               Clear filters
