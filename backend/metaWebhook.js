@@ -6,20 +6,14 @@ const router = express.Router();
 const GRAPH = `https://graph.facebook.com/${process.env.META_GRAPH_VERSION || "v23.0"}`;
 
 const compact = (o) =>
-  Object.fromEntries(
-    Object.entries(o).filter(
-      ([, v]) => v !== "" && v !== undefined && v !== null,
-    ),
-  );
+  Object.fromEntries(Object.entries(o).filter(([, v]) => v !== "" && v !== undefined && v !== null));
 
 // Meta ke har POST par X-Hub-Signature-256 aata hai, usse pakka hota hai ki request sach mein Meta se aayi
 function validSignature(req) {
   const secret = process.env.META_APP_SECRET;
   if (!secret || !req.rawBody) return false;
   const sig = String(req.headers["x-hub-signature-256"] || "");
-  const expected =
-    "sha256=" +
-    crypto.createHmac("sha256", secret).update(req.rawBody).digest("hex");
+  const expected = "sha256=" + crypto.createHmac("sha256", secret).update(req.rawBody).digest("hex");
   const a = Buffer.from(sig);
   const b = Buffer.from(expected);
   return a.length === b.length && crypto.timingSafeEqual(a, b);
@@ -27,9 +21,7 @@ function validSignature(req) {
 
 // Chat mein patient ne number likha ho to nikaal leta hai (10 digit Indian mobile)
 function extractPhone(text) {
-  const m = String(text || "")
-    .replace(/[\s-]/g, "")
-    .match(/(?<!\d)(?:\+?91|0)?([6-9]\d{9})(?!\d)/);
+  const m = String(text || "").replace(/[\s-]/g, "").match(/(?<!\d)(?:\+?91|0)?([6-9]\d{9})(?!\d)/);
   return m ? m[1] : "";
 }
 
@@ -79,8 +71,15 @@ async function fetchName(id, platform, pageId) {
 
 async function handleEvent(ev, pageId, platform) {
   const senderId = ev.sender?.id;
-  if (!senderId || senderId === pageId || ev.message?.is_echo) return; // apne Page ke bheje message ignore
-  if (!ev.message && !ev.postback && !ev.referral) return; // delivery/read events ignore
+  if (!senderId) return;
+  if (senderId === pageId || ev.message?.is_echo) {
+    console.log("Meta webhook: apne Page ka message, ignore");
+    return;
+  }
+  if (!ev.message && !ev.postback && !ev.referral) {
+    console.log("Meta webhook: message nahi (read/delivery), ignore");
+    return;
+  }
 
   const ref = ev.message?.referral || ev.postback?.referral || ev.referral;
   const phone = extractPhone(ev.message?.text);
@@ -88,15 +87,15 @@ async function handleEvent(ev, pageId, platform) {
 
   const existing = await Lead.findOne({ externalId }).select("name phone");
   if (existing) {
-    // Purani lead: phone mila ho to jod do, naam adhura ("... user") ho to dobara try
-    const set = {};
+    // Wahi insaan dobara message kare: nayi lead nahi banti, purani lead upar aati hai aur "New message" ka nishaan lagta hai
+    const set = { lastMessageAt: toDate(ev.timestamp), newMessage: true };
     if (phone && !existing.phone) set.phone = phone;
     if (/ user$/.test(existing.name)) {
       const n = await fetchName(senderId, platform, pageId);
       if (n && !/ user$/.test(n)) set.name = n;
     }
-    if (Object.keys(set).length)
-      await Lead.updateOne({ externalId }, { $set: set });
+    await Lead.updateOne({ externalId }, { $set: set });
+    console.log(`Meta webhook: purani lead (${platform}) mein naya message, upar aa gayi`);
     return;
   }
 
@@ -117,6 +116,7 @@ async function handleEvent(ev, pageId, platform) {
           status: "new",
           history: [],
           leadTime: toDate(ev.timestamp),
+          lastMessageAt: toDate(ev.timestamp),
         }),
       },
       { upsert: true },
@@ -132,9 +132,7 @@ async function handleBody(body) {
   const platform = body.object === "instagram" ? "Instagram" : "Facebook";
   for (const entry of body.entry || []) {
     // Asli events entry.messaging mein, Meta ke "test" button wale events changes[].value mein aate hain
-    const events =
-      entry.messaging ||
-      (entry.changes || []).map((c) => c.value).filter(Boolean);
+    const events = entry.messaging || (entry.changes || []).map((c) => c.value).filter(Boolean);
     for (const ev of events) await handleEvent(ev, entry.id, platform);
   }
 }
@@ -156,9 +154,7 @@ router.post("/", (req, res) => {
   console.log(`Meta webhook request aayi, signature ${ok ? "sahi" : "GALAT"}`);
   if (!ok) return res.sendStatus(401);
   res.sendStatus(200); // pehle jaldi se 200, phir kaam
-  handleBody(req.body).catch((e) =>
-    console.error("Meta webhook error:", e.message),
-  );
+  handleBody(req.body).catch((e) => console.error("Meta webhook error:", e.message));
 });
 
 export default router;
