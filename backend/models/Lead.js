@@ -23,6 +23,8 @@ const leadSchema = new mongoose.Schema(
     treatment: String,
     externalId: { type: String, index: { unique: true, sparse: true } },
     leadTime: { type: Date, default: Date.now },
+    lastMessageAt: Date,
+    newMessage: { type: Boolean, default: false },
     status: {
       type: String,
       enum: ["new", "contacted", "follow_up", "not_interested"],

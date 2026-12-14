@@ -103,9 +103,7 @@ export function normalizeLead(row) {
   const adId =
     (get(["labels"]).match(/ad_id\.(\d+)/) || [])[1] || get(["adid"]);
   const dt = parseDate(get(["createdtime", "created", "date", "createdat"]));
-  let externalId = get(["id", "leadid", "leadgenid"]);
-  if (!externalId && name !== "Unknown")
-    externalId = `dm:${name.toLowerCase().replace(/\s+/g, "")}:${dt ? dt.getTime() : ""}`;
+  const externalId = get(["id", "leadid", "leadgenid"]);
 
   return compact({
     name,

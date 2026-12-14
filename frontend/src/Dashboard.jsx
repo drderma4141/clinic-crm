@@ -464,8 +464,15 @@ export default function Dashboard({ onLogout }) {
                                   {l.name}
                                 </strong>
                                 <span className="cell-subtle">
-                                  {fmtDateTime(l.leadTime || l.createdAt)}
+                                  {fmtDateTime(
+                                    l.lastMessageAt || l.leadTime || l.createdAt,
+                                  )}
                                 </span>
+                                {l.newMessage && (
+                                  <span className="new-message-badge">
+                                    New message
+                                  </span>
+                                )}
                               </div>
                             </div>
                           </td>
@@ -526,9 +533,20 @@ export default function Dashboard({ onLogout }) {
                                 </span>
                               </>
                             ) : (
-                              <span className="cell-muted">
-                                No activity yet
-                              </span>
+                              l.lastMessageAt ? (
+                                <>
+                                  <span className="activity-text">
+                                    New message received
+                                  </span>
+                                  <span className="cell-subtle">
+                                    {fmtDateTime(l.lastMessageAt)}
+                                  </span>
+                                </>
+                              ) : (
+                                <span className="cell-muted">
+                                  No activity yet
+                                </span>
+                              )
                             )}
                           </td>
                           <td>
@@ -557,7 +575,9 @@ export default function Dashboard({ onLogout }) {
                           <div>
                             <h3 className="lead-name">{l.name}</h3>
                             <p className="lead-date">
-                              {fmtDateTime(l.leadTime || l.createdAt)}
+                              {fmtDateTime(
+                                l.lastMessageAt || l.leadTime || l.createdAt,
+                              )}
                             </p>
                           </div>
                         </div>
@@ -567,6 +587,11 @@ export default function Dashboard({ onLogout }) {
                       </div>
                       <div className="lead-badges">
                         <PlatformBadge source={l.source} channel={l.channel} />
+                        {l.newMessage && (
+                          <span className="new-message-badge">
+                            New message
+                          </span>
+                        )}
                         {l.leadType && <TypePill type={l.leadType} />}
                         {due && (
                           <span className={`due due-${due.tone}`}>

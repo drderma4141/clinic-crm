@@ -154,7 +154,13 @@ app.get("/api/leads", async (req, res) => {
     if (start) range.$gte = start;
     if (end) range.$lte = end;
     filter.$and = [
-      { $or: [{ leadTime: range }, { leadTime: null, createdAt: range }] },
+      {
+        $or: [
+          { lastMessageAt: range },
+          { leadTime: range },
+          { leadTime: null, lastMessageAt: null, createdAt: range },
+        ],
+      },
     ];
   }
   if (q) {
@@ -168,7 +174,9 @@ app.get("/api/leads", async (req, res) => {
     ];
   }
   res.json(
-    await Lead.find(filter).sort({ leadTime: -1, createdAt: -1 }).limit(1000),
+    await Lead.find(filter)
+      .sort({ lastMessageAt: -1, leadTime: -1, createdAt: -1 })
+      .limit(1000),
   );
 });
 
@@ -205,6 +213,7 @@ app.patch("/api/leads/:id/status", async (req, res) => {
   )
     lead.inboxUrl = inboxUrl.trim();
   lead.status = status;
+  lead.newMessage = false;
   lead.history.push({
     type: status,
     feedback,
@@ -221,6 +230,7 @@ app.patch("/api/leads/:id/not-interested", async (req, res) => {
     {
       $set: {
         status: "not_interested",
+        newMessage: false,
         notInterestedAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
       },
     },
