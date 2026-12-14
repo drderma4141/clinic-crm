@@ -129,15 +129,14 @@ export function normalizeLead(row) {
 export const isValid = (l) =>
   !!(l.phone || l.email || (l.name && l.name !== "Unknown"));
 
-// Duplicate (same id ya same phone) skip hoti hai, purani lead ka status/feedback safe rehta hai
+// Sirf same source lead ID duplicate hai. Phone same hone par bhi nayi inquiry
+// alag lead hoti hai, aur purani lead ka status/feedback safe rehta hai.
 export async function upsertLeads(leads) {
   const ops = leads.map((l) => {
-    const or = [];
-    if (l.externalId) or.push({ externalId: l.externalId });
-    if (l.phone) or.push({ phone: l.phone });
+    const filter = l.externalId ? { externalId: l.externalId } : {};
     return {
       updateOne: {
-        filter: { $or: or },
+        filter,
         update: { $setOnInsert: { ...l, status: "new", history: [] } },
         upsert: true,
       },
